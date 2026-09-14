@@ -27,8 +27,8 @@ class ProfileResource(BaseResource):
         return SelfProfileResponse.model_validate(response.json())
 
     async def my_content(self) -> SelfContentResponse:
-        """Fetch the authenticated user's own content."""
-        response = await self._client.client.get(
+        """Fetch the authenticated user's own content (POST /content/v2)."""
+        response = await self._client.client.post(
             "/content/v2",
             headers=self._client._get_default_headers(),
         )
@@ -136,33 +136,46 @@ class ProfileResource(BaseResource):
         return response.json()
 
     async def get(self, user_ids: list[str]) -> list[UserProfile]:
-        """Fetch public profile data for a list of user IDs (v3, demographics only)."""
-        params = {"ids": ",".join(user_ids)}
-        response = await self._client.client.get(
+        """Fetch public profile data for a list of user IDs (v3, demographics only).
+
+        POST, not GET - confirmed live that GET now returns 405 with an
+        ``Allow: POST`` header, matching this module's own CLAUDE.md
+        endpoint table (`Public profile | POST | /user/v2/public,
+        /user/v3/public`). Body shape best-effort (JSON ``{"ids": [...]}"``,
+        the natural POST analog of the previous ``?ids=`` query param) -
+        not independently confirmed to return non-empty results; please
+        verify against a live account and adjust if Hinge expects a
+        different field name.
+        """
+        response = await self._client.client.post(
             "/user/v3/public",
-            params=params,
+            json={"ids": user_ids},
             headers=self._client._get_default_headers(),
         )
         response.raise_for_status()
         return [UserProfile.model_validate(user) for user in response.json()]
 
     async def get_v2(self, user_ids: list[str]) -> list[UserProfileV2]:
-        """Fetch profile + content in one call (v2, no pHash/waveform/poll)."""
-        params = {"ids": ",".join(user_ids)}
-        response = await self._client.client.get(
+        """Fetch profile + content in one call (v2, no pHash/waveform/poll).
+
+        POST, not GET - see `get()`'s docstring for the same caveat.
+        """
+        response = await self._client.client.post(
             "/user/v2/public",
-            params=params,
+            json={"ids": user_ids},
             headers=self._client._get_default_headers(),
         )
         response.raise_for_status()
         return [UserProfileV2.model_validate(user) for user in response.json()]
 
     async def content(self, user_ids: list[str]) -> list[ProfileContent]:
-        """Fetch content (photos, prompts) for a list of user IDs."""
-        params = {"ids": ",".join(user_ids)}
-        response = await self._client.client.get(
+        """Fetch content (photos, prompts) for a list of user IDs.
+
+        POST, not GET - see `get()`'s docstring for the same caveat.
+        """
+        response = await self._client.client.post(
             "/content/v2/public",
-            params=params,
+            json={"ids": user_ids},
             headers=self._client._get_default_headers(),
         )
         response.raise_for_status()
