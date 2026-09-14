@@ -27,7 +27,13 @@ class ProfileResource(BaseResource):
         return SelfProfileResponse.model_validate(response.json())
 
     async def my_content(self) -> SelfContentResponse:
-        """Fetch the authenticated user's own content."""
+        """Fetch the authenticated user's own content (GET /content/v2).
+
+        Reverted from POST back to GET: verified against the official
+        client's current network layer that this specific bare endpoint
+        (not the ``/public`` ones) is still ``GET`` - this module's
+        ``CLAUDE.md`` table entry for it doesn't match the real behavior.
+        """
         response = await self._client.client.get(
             "/content/v2",
             headers=self._client._get_default_headers(),
@@ -135,34 +141,69 @@ class ProfileResource(BaseResource):
         response.raise_for_status()
         return response.json()
 
-    async def get(self, user_ids: list[str]) -> list[UserProfile]:
-        """Fetch public profile data for a list of user IDs (v3, demographics only)."""
-        params = {"ids": ",".join(user_ids)}
-        response = await self._client.client.get(
+    async def get(
+        self,
+        user_ids: list[str],
+        *,
+        view_token: str | None = None,
+        location: str | None = None,
+    ) -> list[UserProfile]:
+        """Fetch public profile data for a list of user IDs (v3, demographics only).
+
+        POST, not GET - confirmed live that GET now returns 405 with an
+        ``Allow: POST`` header. Body confirmed against the official
+        client's own request-building code: ``{"ids": [...], "viewToken":
+        ...}`` (ground truth for the wire format, not inferred from
+        property names).
+
+        This endpoint also takes a ``location`` query parameter in the
+        official client, whose expected value/format could not be
+        determined from static analysis - no accessible call site shows
+        what's passed. Passing ``location=None`` (the default) omits it
+        entirely, which most likely still 412s until that value is found.
+        """
+        params = {"location": location} if location is not None else None
+        response = await self._client.client.post(
             "/user/v3/public",
             params=params,
+            json={"ids": user_ids, "viewToken": view_token},
             headers=self._client._get_default_headers(),
         )
         response.raise_for_status()
         return [UserProfile.model_validate(user) for user in response.json()]
 
     async def get_v2(self, user_ids: list[str]) -> list[UserProfileV2]:
-        """Fetch profile + content in one call (v2, no pHash/waveform/poll)."""
-        params = {"ids": ",".join(user_ids)}
-        response = await self._client.client.get(
+        """Fetch profile + content in one call (v2, no pHash/waveform/poll).
+
+        Confirmed dead, not just 404-on-GET: the official client's
+        current network layer doesn't reference ``/user/v2/public``
+        anywhere at all - it no longer calls this endpoint under any
+        method/body, superseded by ``get()`` (``/user/v3/public``). No
+        POST body fix is possible here; this always 404s regardless.
+        """
+        response = await self._client.client.post(
             "/user/v2/public",
-            params=params,
+            json={"ids": user_ids},
             headers=self._client._get_default_headers(),
         )
         response.raise_for_status()
         return [UserProfileV2.model_validate(user) for user in response.json()]
 
-    async def content(self, user_ids: list[str]) -> list[ProfileContent]:
-        """Fetch content (photos, prompts) for a list of user IDs."""
-        params = {"ids": ",".join(user_ids)}
-        response = await self._client.client.get(
+    async def content(
+        self, user_ids: list[str], *, view_token: str | None = None
+    ) -> list[ProfileContent]:
+        """Fetch content (photos, prompts) for a list of user IDs.
+
+        POST, not GET - see ``get()``'s docstring for the shared
+        method-fix evidence. Body confirmed against the official client's
+        own request-building code: ``{"ids": [...], "viewToken": ...}``
+        (same two keys, ground truth). Unlike ``get()``, this endpoint
+        takes no extra query parameter in the official client - this one
+        should be a complete fix.
+        """
+        response = await self._client.client.post(
             "/content/v2/public",
-            params=params,
+            json={"ids": user_ids, "viewToken": view_token},
             headers=self._client._get_default_headers(),
         )
         response.raise_for_status()

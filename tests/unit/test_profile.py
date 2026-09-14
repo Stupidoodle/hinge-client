@@ -407,7 +407,7 @@ async def test_get_success(auth_client, respx_mock, base_url):
         _public_profile_json("u1", "Bo"),
         _public_profile_json("u2", "Cleo"),
     ]
-    route = respx_mock.get(f"{base_url}/user/v3/public").mock(
+    route = respx_mock.post(f"{base_url}/user/v3/public").mock(
         return_value=httpx.Response(200, json=body),
     )
     result = await auth_client.profile.get(["u1", "u2"])
@@ -418,13 +418,25 @@ async def test_get_success(auth_client, respx_mock, base_url):
     assert result[0].user_id == "u1"
     assert result[1].profile.first_name == "Cleo"
     req = route.calls.last.request
-    assert req.method == "GET"
+    assert req.method == "POST"
     assert req.url.path == "/user/v3/public"
-    assert req.url.params["ids"] == "u1,u2"
+    assert "location" not in req.url.params
+    assert _sent_json(route) == {"ids": ["u1", "u2"], "viewToken": None}
+
+
+async def test_get_with_view_token_and_location(auth_client, respx_mock, base_url):
+    route = respx_mock.post(f"{base_url}/user/v3/public").mock(
+        return_value=httpx.Response(200, json=[_public_profile_json("u1", "Bo")]),
+    )
+    await auth_client.profile.get(["u1"], view_token="vt-1", location="loc-1")
+
+    req = route.calls.last.request
+    assert req.url.params["location"] == "loc-1"
+    assert _sent_json(route) == {"ids": ["u1"], "viewToken": "vt-1"}
 
 
 async def test_get_error_raises(auth_client, respx_mock, base_url):
-    respx_mock.get(f"{base_url}/user/v3/public").mock(
+    respx_mock.post(f"{base_url}/user/v3/public").mock(
         return_value=httpx.Response(500),
     )
     with pytest.raises(httpx.HTTPStatusError):
@@ -436,7 +448,7 @@ async def test_get_error_raises(auth_client, respx_mock, base_url):
 
 async def test_get_v2_success(auth_client, respx_mock, base_url):
     body = [_public_profile_v2_json("u9", "Dana")]
-    route = respx_mock.get(f"{base_url}/user/v2/public").mock(
+    route = respx_mock.post(f"{base_url}/user/v2/public").mock(
         return_value=httpx.Response(200, json=body),
     )
     result = await auth_client.profile.get_v2(["u9"])
@@ -446,12 +458,13 @@ async def test_get_v2_success(auth_client, respx_mock, base_url):
     assert result[0].identity_id == "u9"
     assert result[0].profile.first_name == "Dana"
     req = route.calls.last.request
+    assert req.method == "POST"
     assert req.url.path == "/user/v2/public"
-    assert req.url.params["ids"] == "u9"
+    assert _sent_json(route) == {"ids": ["u9"]}
 
 
 async def test_get_v2_error_raises(auth_client, respx_mock, base_url):
-    respx_mock.get(f"{base_url}/user/v2/public").mock(
+    respx_mock.post(f"{base_url}/user/v2/public").mock(
         return_value=httpx.Response(404),
     )
     with pytest.raises(httpx.HTTPStatusError):
@@ -463,7 +476,7 @@ async def test_get_v2_error_raises(auth_client, respx_mock, base_url):
 
 async def test_content_success(auth_client, respx_mock, base_url):
     body = [_profile_content_json("u1"), _profile_content_json("u2")]
-    route = respx_mock.get(f"{base_url}/content/v2/public").mock(
+    route = respx_mock.post(f"{base_url}/content/v2/public").mock(
         return_value=httpx.Response(200, json=body),
     )
     result = await auth_client.profile.content(["u1", "u2"])
@@ -473,12 +486,22 @@ async def test_content_success(auth_client, respx_mock, base_url):
     assert result[0].user_id == "u1"
     assert result[0].content.photos[0].cdn_id == "cdn1"
     req = route.calls.last.request
+    assert req.method == "POST"
     assert req.url.path == "/content/v2/public"
-    assert req.url.params["ids"] == "u1,u2"
+    assert _sent_json(route) == {"ids": ["u1", "u2"], "viewToken": None}
+
+
+async def test_content_with_view_token(auth_client, respx_mock, base_url):
+    route = respx_mock.post(f"{base_url}/content/v2/public").mock(
+        return_value=httpx.Response(200, json=[_profile_content_json("u1")]),
+    )
+    await auth_client.profile.content(["u1"], view_token="vt-1")
+
+    assert _sent_json(route) == {"ids": ["u1"], "viewToken": "vt-1"}
 
 
 async def test_content_empty_returns_empty_list(auth_client, respx_mock, base_url):
-    route = respx_mock.get(f"{base_url}/content/v2/public").mock(
+    route = respx_mock.post(f"{base_url}/content/v2/public").mock(
         return_value=httpx.Response(200, json=[]),
     )
     result = await auth_client.profile.content(["u1"])
@@ -488,7 +511,7 @@ async def test_content_empty_returns_empty_list(auth_client, respx_mock, base_ur
 
 
 async def test_content_error_raises(auth_client, respx_mock, base_url):
-    respx_mock.get(f"{base_url}/content/v2/public").mock(
+    respx_mock.post(f"{base_url}/content/v2/public").mock(
         return_value=httpx.Response(500),
     )
     with pytest.raises(httpx.HTTPStatusError):
