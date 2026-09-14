@@ -146,7 +146,7 @@ async def test_me_error_raises(auth_client, respx_mock, base_url):
 
 
 async def test_my_content_success(auth_client, respx_mock, base_url):
-    route = respx_mock.post(f"{base_url}/content/v2").mock(
+    route = respx_mock.get(f"{base_url}/content/v2").mock(
         return_value=httpx.Response(200, json=_self_content_json()),
     )
     result = await auth_client.profile.my_content()
@@ -154,11 +154,11 @@ async def test_my_content_success(auth_client, respx_mock, base_url):
     assert isinstance(result, SelfContentResponse)
     assert result.content.photos[0].cdn_id == "cdn1"
     assert result.content.answers[0].question_id == "q1"
-    assert route.calls.last.request.method == "POST"
+    assert route.calls.last.request.method == "GET"
 
 
 async def test_my_content_error_raises(auth_client, respx_mock, base_url):
-    respx_mock.post(f"{base_url}/content/v2").mock(
+    respx_mock.get(f"{base_url}/content/v2").mock(
         return_value=httpx.Response(404),
     )
     with pytest.raises(httpx.HTTPStatusError):
@@ -420,7 +420,19 @@ async def test_get_success(auth_client, respx_mock, base_url):
     req = route.calls.last.request
     assert req.method == "POST"
     assert req.url.path == "/user/v3/public"
-    assert _sent_json(route) == {"ids": ["u1", "u2"]}
+    assert "location" not in req.url.params
+    assert _sent_json(route) == {"ids": ["u1", "u2"], "viewToken": None}
+
+
+async def test_get_with_view_token_and_location(auth_client, respx_mock, base_url):
+    route = respx_mock.post(f"{base_url}/user/v3/public").mock(
+        return_value=httpx.Response(200, json=[_public_profile_json("u1", "Bo")]),
+    )
+    await auth_client.profile.get(["u1"], view_token="vt-1", location="loc-1")
+
+    req = route.calls.last.request
+    assert req.url.params["location"] == "loc-1"
+    assert _sent_json(route) == {"ids": ["u1"], "viewToken": "vt-1"}
 
 
 async def test_get_error_raises(auth_client, respx_mock, base_url):
@@ -476,7 +488,16 @@ async def test_content_success(auth_client, respx_mock, base_url):
     req = route.calls.last.request
     assert req.method == "POST"
     assert req.url.path == "/content/v2/public"
-    assert _sent_json(route) == {"ids": ["u1", "u2"]}
+    assert _sent_json(route) == {"ids": ["u1", "u2"], "viewToken": None}
+
+
+async def test_content_with_view_token(auth_client, respx_mock, base_url):
+    route = respx_mock.post(f"{base_url}/content/v2/public").mock(
+        return_value=httpx.Response(200, json=[_profile_content_json("u1")]),
+    )
+    await auth_client.profile.content(["u1"], view_token="vt-1")
+
+    assert _sent_json(route) == {"ids": ["u1"], "viewToken": "vt-1"}
 
 
 async def test_content_empty_returns_empty_list(auth_client, respx_mock, base_url):
